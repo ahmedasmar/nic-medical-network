@@ -2,9 +2,9 @@
   "sourceName": "National Insurance Company Palestine medical network",
   "sourceUrl": "https://www.nic-pal.com/medical-network",
   "endpointUrl": "https://www.nic-pal.com/platform/ajax/medical-network/get-data",
-  "syncedAt": "2026-11-23T12:52:55.404Z",
-  "reportedTotal": 4559,
-  "providerCount": 4547,
+  "syncedAt": "2026-11-30T13:47:55.702Z",
+  "reportedTotal": 4543,
+  "providerCount": 4531,
   "perPage": 100,
   "lastPage": 46,
   "facets": {
