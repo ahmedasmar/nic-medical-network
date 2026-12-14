@@ -90,20 +90,59 @@ function buildFacet(values) {
   return [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b, "ar"));
 }
 
+const MAX_ATTEMPTS = Number(process.env.NIC_MAX_ATTEMPTS || 5);
+const RETRY_BASE_MS = Number(process.env.NIC_RETRY_BASE_MS || 5000);
+const RETRYABLE_STATUSES = new Set([403, 408, 425, 429, 500, 502, 503, 504]);
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function retryDelay(attempt, response) {
+  const retryAfter = Number(response?.headers.get("retry-after"));
+  if (Number.isFinite(retryAfter) && retryAfter > 0) {
+    return Math.min(retryAfter * 1000, 120000);
+  }
+  // Exponential backoff with jitter: ~5s, 10s, 20s, 40s...
+  return RETRY_BASE_MS * 2 ** (attempt - 1) + Math.floor(Math.random() * 1000);
+}
+
 async function fetchPage(page) {
   const url = new URL(ENDPOINT);
   url.searchParams.set("page", String(page));
   url.searchParams.set("per_page", String(PER_PAGE));
 
-  const response = await fetch(url, {
-    headers: {
-      accept: "application/json",
-      "user-agent": "nic-medical-network-sync/0.1"
+  let response;
+  for (let attempt = 1; ; attempt += 1) {
+    let failure;
+    try {
+      response = await fetch(url, {
+        headers: {
+          accept: "application/json",
+          "user-agent": "nic-medical-network-sync/0.1"
+        }
+      });
+    } catch (error) {
+      // fetch() rejects only on network-level failures (DNS, reset, timeout).
+      failure = `network error: ${error.message}`;
+      response = undefined;
     }
-  });
 
-  if (!response.ok) {
-    throw new Error(`NIC endpoint returned ${response.status} for page ${page}`);
+    if (response) {
+      if (response.ok) {
+        break;
+      }
+      if (!RETRYABLE_STATUSES.has(response.status)) {
+        throw new Error(`NIC endpoint returned ${response.status} for page ${page}`);
+      }
+      failure = `status ${response.status}`;
+    }
+
+    if (attempt >= MAX_ATTEMPTS) {
+      throw new Error(`NIC endpoint failed for page ${page} after ${attempt} attempts (${failure})`);
+    }
+
+    const delay = retryDelay(attempt, response);
+    console.warn(`Page ${page}: ${failure}, retrying in ${Math.round(delay / 1000)}s (attempt ${attempt + 1}/${MAX_ATTEMPTS})`);
+    await sleep(delay);
   }
 
   const payload = await response.json();
